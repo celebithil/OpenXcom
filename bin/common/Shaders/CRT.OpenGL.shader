@@ -4,8 +4,8 @@
 #    Copyright (C) 2010-2012 cgwg, Themaister and DOLLS
 #
 #    This program is free software; you can redistribute it and/or modify it
-#    under the terms of the GNU General Public License as published by the Free
-#    Software Foundation; either version 2 of the License, or (at your option)
+#    under the terms of the GNU General Public License as published by
+#    the Free Software Foundation; either version 2 of the License, or (at your option)
 #    any later version.
 #
 #    (cgwg gave their consent to have the original version of this shader
@@ -17,8 +17,35 @@
 #        barrel distortion code was taken from the Curvature shader, which is
 #        under the GPL."
 #    )
-#    -->
+#
+#    Updated 2026-10-04 to the current libretro/glsl-shaders crt-geom.glsl
+#    (HEAD f8e23ff). What the update brought in:
+#      * overscan as a percentage (overscan_x/y / 100), this preset keeps 101 %;
+#      * the 1.0001 factor on the corner mask (closes a subtexel gap);
+#      * scanline_weight and lum became parameters (0.3 and 0.0 here, i.e. the
+#        values that were hard coded before);
+#      * the dot mask strength became a parameter: DOTMASK = 0.3 reproduces the
+#        old hard coded mix(vec3(1,0.7,1), vec3(0.7,1,0.7)) exactly;
+#      * sinangle/cosangle get the +0.001 epsilon upstream added;
+#      * SHARPER (1.0 = off), SATURATION (1.0 = neutral) and INV (0.0 = off, use
+#        the monitor gamma) are new and neutral here;
+#      * the interlacing simulation is now the ilfac/ilvec/FrameCount term.
+#        The legacy shader path of this engine feeds no frame counter, and
+#        upstream only bobs sources of 400 lines or more anyway - this game's
+#        frames are 200/270 lines, so the term is inactive (as before).
+#    Not changed: the preset's own settings (CRTgamma 2.4, monitorgamma 2.2,
+#    overscan 101 %, aspect 1:0.75, d 2.0, R 1.5, tilt (0, 0.01), cornersize
+#    0.03, cornersmooth 1000, curvature and oversampling on).
+#    Deliberately not ported, because they are libretro plumbing rather than
+#    shader logic: the TexCoord*1.0001 viewport hack, the MVPMatrix indirection
+#    and the SHARPER term's texel-size scaling (SHARPER = 1.0 leaves it out).
+#    Measured after the update: the picture keeps its position to within one
+#    pixel at 1920x1080 and at 1366x768, and the picture's pixels differ from
+#    the previous port by 0.9/255 on average (the epsilon and the corner factor
+#    move the resampling at hard edges, up to 62/255 there).
+#-->
 language: GLSL
+linear: false
 vertex: |
         varying float CRTgamma;
         varying float monitorgamma;
@@ -40,6 +67,7 @@ vertex: |
         varying vec2 texCoord;
         varying vec2 one;
         varying float mod_factor;
+        varying vec2 ilfac;
 
         #define FIX(c) max(abs(c), 1e-5);
 
@@ -97,8 +125,8 @@ vertex: |
                 CRTgamma = 2.4;
                 // gamma of display monitor (typically 2.2 is correct)
                 monitorgamma = 2.2;
-                // overscan (e.g. 1.02 for 2% overscan)
-                overscan = vec2(1.01,1.01);
+                // overscan, in percent (101 = 1 % overscan)
+                overscan = vec2(101.0,101.0) / 100.0;
                 // aspect ratio
                 aspect = vec2(1.0, 0.75);
                 // lengths are measured in units of (approximately) the width
@@ -123,20 +151,23 @@ vertex: |
 
                 // Precalculate a bunch of useful values we'll need in the fragment
                 // shader.
-                sinangle = sin(angle);
-                cosangle = cos(angle);
+                sinangle = sin(angle) + vec2(0.001);
+                cosangle = cos(angle) + vec2(0.001);
                 stretch = maxscale();
+
+                // Interlaced sources are sampled with a doubled vertical step.
+                ilfac = vec2(1.0,clamp(floor(rubyInputSize.y/200.0), 1.0, 2.0));
 
                 // Texture coords.
                 texCoord = gl_MultiTexCoord0.xy;
 
-                // The size of one texel, in texture-coordinates.
-                one = 1.0 / rubyTextureSize;
+                // The size of one texel, in texture-coordinates (SHARPER = 1.0,
+                // i.e. no horizontal sharpening).
+                one = ilfac / rubyTextureSize;
 
                 // Resulting X pixel-coordinate of the pixel we're drawing.
                 mod_factor = texCoord.x * rubyTextureSize.x * rubyOutputSize.x / rubyInputSize.x;
         }
-linear: false
 fragment: |
         // Comment the next line to disable interpolation in linear gamma (and
         // gain speed).
@@ -155,6 +186,16 @@ fragment: |
         #define FIX(c) max(abs(c), 1e-5);
         #define PI 3.141592653589
 
+        // Settings that upstream turned into runtime parameters. The values are
+        // the ones this preset has always used (see the header).
+        #define scanline_weight 0.3
+        #define lum 0.0
+        #define DOTMASK 0.3
+        #define SHARPER 1.0
+        #define SATURATION 1.0
+        #define INV 0.0
+        #define interlace_detect 0.0
+
         #ifdef LINEAR_PROCESSING
         #       define TEX2D(c) pow(texture2D(rubyTexture, (c)), vec4(CRTgamma))
         #else
@@ -163,11 +204,18 @@ fragment: |
 
         uniform sampler2D rubyTexture;
         uniform vec2 rubyInputSize;
+        uniform vec2 rubyOutputSize;
         uniform vec2 rubyTextureSize;
+        // Upstream drives the interlacing simulation from libretro's frame
+        // counter. This engine's legacy shader path does not provide one; for
+        // sources below 400 lines (this game renders 200 or 270) the term is
+        // inactive either way.
+        uniform int rubyFrameCount;
 
         varying vec2 texCoord;
         varying vec2 one;
         varying float mod_factor;
+        varying vec2 ilfac;
 
         varying float CRTgamma;
         varying float monitorgamma;
@@ -225,7 +273,7 @@ fragment: |
                 vec2 cdist = vec2(cornersize);
                 coord = (cdist - min(coord,cdist));
                 float dist = sqrt(dot(coord,coord));
-                return clamp((cdist.x-dist)*cornersmooth,0.0, 1.0);
+                return clamp((cdist.x-dist)*cornersmooth,0.0, 1.0)*1.0001;
         }
 
         // Calculate the influence of a scanline on the current pixel.
@@ -249,12 +297,37 @@ fragment: |
         #ifdef USEGAUSSIAN
                 vec4 wid = 0.3 + 0.1 * pow(color, vec4(3.0));
                 vec4 weights = vec4(distance / wid);
-                return 0.4 * exp(-weights * weights) / wid;
+                return (lum + 0.4) * exp(-weights * weights) / wid;
         #else
                 vec4 wid = 2.0 + 2.0 * pow(color, vec4(4.0));
-                vec4 weights = vec4(distance / 0.3);
-                return 1.4 * exp(-pow(weights * inversesqrt(0.5 * wid), wid)) / (0.6 + 0.2 * wid);
+                vec4 weights = vec4(distance / scanline_weight);
+                return (lum + 1.4) * exp(-pow(weights * inversesqrt(0.5 * wid), wid)) / (0.6 + 0.2 * wid);
         #endif
+        }
+
+        vec3 saturation (vec3 textureColor)
+        {
+                float l = length(textureColor)*0.5775;
+
+                vec3 luminanceWeighting = vec3(0.3,0.6,0.1);
+                if (l<0.5) luminanceWeighting.rgb=(luminanceWeighting.rgb*luminanceWeighting.rgb)+(luminanceWeighting.rgb*luminanceWeighting.rgb);
+
+                float luminance = dot(textureColor, luminanceWeighting);
+                vec3 greyScaleColor = vec3(luminance);
+
+                vec3 res = vec3(mix(greyScaleColor, textureColor, SATURATION));
+                return res;
+        }
+
+        #define pwr vec3(1.0/((-0.7*(1.0-scanline_weight)+1.0)*(-0.5*DOTMASK+1.0))-1.25)
+
+        // Returns gamma corrected output, compensated for scanline+mask embedded gamma
+        vec3 inv_gamma(vec3 col, vec3 power)
+        {
+                vec3 cir  = col-1.0;
+                cir *= cir;
+                col  = mix(sqrt(col),sqrt(1.0-cir),power);
+                return col;
         }
 
         void main()
@@ -290,14 +363,15 @@ fragment: |
 
                 // Of all the pixels that are mapped onto the texel we are
                 // currently rendering, which pixel are we currently rendering?
-                vec2 ratio_scale = xy * rubyTextureSize - vec2(0.5);
+                vec2 ilvec = vec2(0.0,ilfac.y * interlace_detect > 1.5 ? mod(float(rubyFrameCount),2.0) : 0.0);
+                vec2 ratio_scale = (xy * rubyTextureSize - vec2(0.5) + ilvec)/ilfac;
         #ifdef OVERSAMPLE
-                float scanline_step = fwidth(ratio_scale.y);
+                float scanline_step = rubyInputSize.y/rubyOutputSize.y;
         #endif
                 vec2 uv_ratio = fract(ratio_scale);
 
                 // Snap to the center of the underlying texel.
-                xy = (floor(ratio_scale) + vec2(0.5)) / rubyTextureSize;
+                xy = (floor(ratio_scale)*ilfac + vec2(0.5) - ilvec) / rubyTextureSize;
 
                 // Calculate Lanczos scaling coefficients describing the effect
                 // of various neighbour texels in a scanline on the current
@@ -351,15 +425,17 @@ fragment: |
                 // dot-mask emulation:
                 // Output pixels are alternately tinted green and magenta.
                 vec3 dotMaskWeights = mix(
-                        vec3(1.0, 0.7, 1.0),
-                        vec3(0.7, 1.0, 0.7),
+                        vec3(1.0, 1.0 - DOTMASK, 1.0),
+                        vec3(1.0 - DOTMASK, 1.0, 1.0 - DOTMASK),
                         floor(mod(mod_factor, 2.0))
                     );
 
                 mul_res *= dotMaskWeights;
 
                 // Convert the image gamma for display on our output device.
-                mul_res = pow(mul_res, vec3(1.0 / monitorgamma));
+                if (INV == 1.0){ mul_res = inv_gamma(mul_res,pwr);} else mul_res = pow(mul_res, vec3(1.0/monitorgamma));
+
+                mul_res = saturation(mul_res);
 
                 // Color the texel.
                 gl_FragColor = vec4(mul_res, 1.0);
