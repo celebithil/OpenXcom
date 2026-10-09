@@ -1994,7 +1994,10 @@
     <ClInclude Include="Engine\Scalers\xbrz.h">
       <Filter>Engine\Scalers</Filter>
     </ClInclude>
-    <ClInclude Include="Engine\Scalers\config.h">
+    <ClInclude Include="Engine\Scalers\xbrz_config.h">
+      <Filter>Engine\Scalers</Filter>
+    </ClInclude>
+    <ClInclude Include="Engine\Scalers\xbrz_tools.h">
       <Filter>Engine\Scalers</Filter>
     </ClInclude>
     <ClInclude Include="Battlescape\Particle.h">

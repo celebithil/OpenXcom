@@ -985,12 +985,13 @@
     <ClInclude Include="Engine\Palette.h" />
     <ClInclude Include="Engine\RNG.h" />
     <ClInclude Include="Engine\Scalers\common.h" />
-    <ClInclude Include="Engine\Scalers\config.h" />
     <ClInclude Include="Engine\Scalers\hqx.h" />
     <ClInclude Include="Engine\Scalers\scale2x.h" />
     <ClInclude Include="Engine\Scalers\scale3x.h" />
     <ClInclude Include="Engine\Scalers\scalebit.h" />
     <ClInclude Include="Engine\Scalers\xbrz.h" />
+    <ClInclude Include="Engine\Scalers\xbrz_config.h" />
+    <ClInclude Include="Engine\Scalers\xbrz_tools.h" />
     <ClInclude Include="Engine\Screen.h" />
     <ClInclude Include="Engine\Script.h" />
     <ClInclude Include="Engine\ScriptBind.h" />
