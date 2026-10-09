@@ -485,8 +485,19 @@ void Screen::resetDisplay(bool resetVideo, bool noShaders)
 		glOutput.linear = Options::useOpenGLSmoothing; // setting from shader file will override this, though
 		if (!noShaders && FileMap::fileExists(Options::useOpenGLShader))
 		{
-			if (!glOutput.set_shader(Options::useOpenGLShader.c_str()))
+			// multipass chain presets (YAML with a "passes:" list) take priority
+			if (!glOutput.set_shader_chain(Options::useOpenGLShader.c_str()) &&
+				!glOutput.set_shader(Options::useOpenGLShader.c_str()))
 			{
+				// This branch has no channel for telling the player: no setRule, no popup,
+				// nothing but the log. So the filter list will read as "off" from here on
+				// and only the log says a preset was chosen and rejected. Say all of that,
+				// and name where to look, rather than leaving the two attempts implied.
+				Log(LOG_WARNING) << "Shader preset \"" << Options::useOpenGLShader
+					<< "\" was tried both as a multipass chain and as a single shader, and both"
+					<< " failed; the compile errors above name the reason. Shaders are now off:"
+					<< " the display filter list will show \"Scalers off\" until a preset that"
+					<< " loads is selected. Check that the file is reachable as Shaders/<name>.";
 				Options::useOpenGLShader = "";
 			}
 		}
