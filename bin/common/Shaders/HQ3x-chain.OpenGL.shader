@@ -6,9 +6,11 @@
 #
 #   The interpolation pass is the last pass here, exactly as in libretro, so the
 #   kernel runs on the display grid - at 1920x1080 with a 480x270 frame that is
-#   4x4. hqx-pass2 does honour the preset's SCALE internally (hq2x.glslp carries
-#   "parameters = SCALE"), so the decisions it takes are still a 3x3 kernel
-#   tiled across the 4x4 grid. HQ3x-exact-chain gives the kernel a 3x target and
+#   4x4. SCALE is baked into the pass files (hq3x-pass2 carries
+#   `#define SCALE 3.`), not wired as the .glslp's `parameters = SCALE` -
+#   this engine has no shader parameters - so the decisions it takes are a
+#   3x3 kernel tiled across the 4x4 grid. HQ3x-exact-chain gives the kernel
+#   a 3x target and
 #   composites that. Re-measured 2026-10-05, source frame identical in both runs,
 #   viewport from the engine's own bands:
 #
