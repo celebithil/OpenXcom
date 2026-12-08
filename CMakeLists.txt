@@ -7,8 +7,8 @@ include(BuildType)
 include(GNUInstallDirs)
 
 # For yaml-cpp
-set (CMAKE_CXX_STANDARD 11)
-# use std=c++11 rather than std=gnu++11
+set (CMAKE_CXX_STANDARD 17)
+# xBRZ 1.9 needs C++17 (std::clamp, generic lambdas); yaml-cpp is fine with it too
 set (CMAKE_CXX_EXTENSIONS OFF)
 
 option ( DEV_BUILD "Development Build. Disable this for release builds" ON )
